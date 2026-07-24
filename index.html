@@ -1,0 +1,1010 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>실시간 퀴즈 도전 버저 (Supabase Realtime)</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- FontAwesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Pretendard:wght@400;600;700;900&display=swap" rel="stylesheet">
+    <!-- React & Babel -->
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <!-- Supabase JS Client -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <!-- Canvas Confetti -->
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+
+    <style>
+        body {
+            font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, system-ui, Roboto, sans-serif;
+        }
+        @keyframes pulse-glow {
+            0%, 100% { box-shadow: 0 0 20px rgba(239, 68, 68, 0.4); transform: scale(1); }
+            50% { box-shadow: 0 0 35px rgba(239, 68, 68, 0.7); transform: scale(1.02); }
+        }
+        .animate-pulse-glow {
+            animation: pulse-glow 1.2s infinite ease-in-out;
+        }
+        @keyframes ripple {
+            0% { transform: scale(0.95); opacity: 1; }
+            100% { transform: scale(1.3); opacity: 0; }
+        }
+        .animate-ripple {
+            animation: ripple 1.5s infinite ease-out;
+        }
+    </style>
+</head>
+<body class="bg-gradient-to-br from-slate-100 via-indigo-50/40 to-rose-50/30 text-slate-800 min-h-screen flex flex-col selection:bg-rose-500 selection:text-white">
+    <div id="root"></div>
+
+    <script type="text/babel">
+        
+        // ==========================================
+        // [Supabase 설정 자릿수]
+        // 아래 변수에 본인의 Supabase URL과 Anon Key를 작성하세요.
+        // UI 설정창에서도 언제든 입력 및 수정할 수 있습니다.
+        // ==========================================
+        const SUPABASE_CONFIG = {
+            URL: "",       // 예: "https://xyzcompany.supabase.co"
+            ANON_KEY: ""   // 예: "eyJhbGciOiJIUzI1NiIsInR5cCI6..."
+        };
+
+        // Web Audio API 사운드 합성기 (외부 파일 연결 필요 없는 고품질 효과음)
+        const playSound = (type, preset = 'chime') => {
+            try {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (!AudioCtx) return;
+                const ctx = new AudioCtx();
+
+                if (type === 'buzzer') {
+                    if (preset === 'chime') {
+                        // 1. 화사한 실로폰 이중음 (밝고 부드러운 톤)
+                        [523.25, 783.99].forEach((freq, idx) => {
+                            const osc = ctx.createOscillator();
+                            const gain = ctx.createGain();
+                            osc.type = 'triangle';
+                            osc.frequency.setValueAtTime(freq, ctx.currentTime + idx * 0.06);
+                            gain.gain.setValueAtTime(0.4, ctx.currentTime + idx * 0.06);
+                            gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + idx * 0.06 + 0.35);
+                            osc.connect(gain);
+                            gain.connect(ctx.destination);
+                            osc.start(ctx.currentTime + idx * 0.06);
+                            osc.stop(ctx.currentTime + idx * 0.06 + 0.35);
+                        });
+                    } else if (preset === 'arcade') {
+                        // 2. 신나는 아케이드 상승음 (C5 -> E5 -> G5 -> C6)
+                        const notes = [523.25, 659.25, 783.99, 1046.50];
+                        notes.forEach((freq, idx) => {
+                            const osc = ctx.createOscillator();
+                            const gain = ctx.createGain();
+                            osc.type = 'sine';
+                            osc.frequency.setValueAtTime(freq, ctx.currentTime + idx * 0.05);
+                            gain.gain.setValueAtTime(0.3, ctx.currentTime + idx * 0.05);
+                            gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + idx * 0.05 + 0.25);
+                            osc.connect(gain);
+                            gain.connect(ctx.destination);
+                            osc.start(ctx.currentTime + idx * 0.05);
+                            osc.stop(ctx.currentTime + idx * 0.05 + 0.25);
+                        });
+                    } else if (preset === 'crystal') {
+                        // 3. 청아한 크리스탈 종소리 (고음 하모닉)
+                        const osc1 = ctx.createOscillator();
+                        const osc2 = ctx.createOscillator();
+                        const gain = ctx.createGain();
+                        osc1.type = 'sine';
+                        osc2.type = 'sine';
+                        osc1.frequency.setValueAtTime(1046.50, ctx.currentTime); // C6
+                        osc2.frequency.setValueAtTime(2093.00, ctx.currentTime); // C7 (배음)
+                        gain.gain.setValueAtTime(0.35, ctx.currentTime);
+                        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.5);
+                        osc1.connect(gain);
+                        osc2.connect(gain);
+                        gain.connect(ctx.destination);
+                        osc1.start();
+                        osc2.start();
+                        osc1.stop(ctx.currentTime + 0.5);
+                        osc2.stop(ctx.currentTime + 0.5);
+                    } else if (preset === 'synth') {
+                        // 4. 임팩트 있는 브라스 신디사이저
+                        const osc = ctx.createOscillator();
+                        const gain = ctx.createGain();
+                        osc.type = 'sawtooth';
+                        osc.frequency.setValueAtTime(440, ctx.currentTime);
+                        osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.15);
+                        gain.gain.setValueAtTime(0.25, ctx.currentTime);
+                        gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.3);
+                        osc.connect(gain);
+                        gain.connect(ctx.destination);
+                        osc.start();
+                        osc.stop(ctx.currentTime + 0.3);
+                    }
+                } else if (type === 'wrong') {
+                    // "땡!" 오답 음성 효과음 (낮은 이중음)
+                    [160, 120].forEach((freq, idx) => {
+                        const osc = ctx.createOscillator();
+                        const gain = ctx.createGain();
+                        osc.type = 'sawtooth';
+                        osc.frequency.setValueAtTime(freq, ctx.currentTime + idx * 0.15);
+                        gain.gain.setValueAtTime(0.4, ctx.currentTime + idx * 0.15);
+                        gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + idx * 0.15 + 0.35);
+                        osc.connect(gain);
+                        gain.connect(ctx.destination);
+                        osc.start(ctx.currentTime + idx * 0.15);
+                        osc.stop(ctx.currentTime + idx * 0.15 + 0.35);
+                    });
+                } else if (type === 'correct') {
+                    // "정답!" 축하 멜로디 (도-미-솔-도 화음)
+                    const notes = [523.25, 659.25, 783.99, 1046.50];
+                    notes.forEach((freq, idx) => {
+                        const osc = ctx.createOscillator();
+                        const gain = ctx.createGain();
+                        osc.type = 'triangle';
+                        osc.frequency.setValueAtTime(freq, ctx.currentTime + idx * 0.09);
+                        gain.gain.setValueAtTime(0.3, ctx.currentTime + idx * 0.09);
+                        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + idx * 0.09 + 0.4);
+                        osc.connect(gain);
+                        gain.connect(ctx.destination);
+                        osc.start(ctx.currentTime + idx * 0.09);
+                        osc.stop(ctx.currentTime + idx * 0.09 + 0.4);
+                    });
+                }
+            } catch (err) {
+                console.warn("Audio playback failed:", err);
+            }
+        };
+
+        // ==========================================
+        // Main React App Component
+        // ==========================================
+        function App() {
+            const [supabaseUrl, setSupabaseUrl] = React.useState(() => localStorage.getItem('quiz_sb_url') || SUPABASE_CONFIG.URL);
+            const [supabaseKey, setSupabaseKey] = React.useState(() => localStorage.getItem('quiz_sb_key') || SUPABASE_CONFIG.ANON_KEY);
+            const [buzzerSound, setBuzzerSound] = React.useState(() => localStorage.getItem('quiz_buzzer_sound') || 'chime');
+            const [showSettings, setShowSettings] = React.useState(false);
+            
+            // 사용자 프로필 (닉네임 & 역할 - 최초 접속 및 새로고침 시 null로 초기화)
+            const [user, setUser] = React.useState(null);
+
+            // 버저 상태 관리
+            const [lockedState, setLockedState] = React.useState(null); // { team: number, name: string, timestamp: number }
+            const [correctNotice, setCorrectNotice] = React.useState(null); // { team: number, name: string }
+            const [wrongNotice, setWrongNotice] = React.useState(false); // boolean
+            const [scores, setScores] = React.useState({ 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 });
+            const [selectedMcTeam, setSelectedMcTeam] = React.useState(1); // MC 수동 정답 부여용 선택 조
+            
+            // 연결 상태 및 채널 인스턴스
+            const [isConnected, setIsConnected] = React.useState(false);
+            const [channelStatus, setChannelStatus] = React.useState('DISCONNECTED'); // DISCONNECTED | CONNECTING | CONNECTED | FALLBACK
+            const channelRef = React.useRef(null);
+            const localBcRef = React.useRef(null); // 같은 브라우저 탭 간 Fallback용
+
+            React.useEffect(() => {
+                // 브라우저 로컬 BroadcastChannel (Supabase 설정 전 테스트용 로컬 브로드캐스트)
+                if ('BroadcastChannel' in window) {
+                    localBcRef.current = new BroadcastChannel('quiz_local_fallback');
+                    localBcRef.current.onmessage = (event) => {
+                        handleBroadcastMessage(event.data);
+                    };
+                }
+
+                return () => {
+                    if (localBcRef.current) localBcRef.current.close();
+                };
+            }, []);
+
+            // Supabase 연결 핸들러
+            React.useEffect(() => {
+                if (!supabaseUrl || !supabaseKey) {
+                    setChannelStatus('FALLBACK');
+                    setIsConnected(false);
+                    return;
+                }
+
+                setChannelStatus('CONNECTING');
+                let client;
+                try {
+                    client = window.supabase.createClient(supabaseUrl, supabaseKey);
+                } catch (e) {
+                    console.error("Supabase client init error:", e);
+                    setChannelStatus('FALLBACK');
+                    return;
+                }
+
+                // Supabase Realtime Broadcast 전용 채널 설정 (DB 저장 없이 메모리 방송)
+                const channel = client.channel('quiz_room_main', {
+                    config: {
+                        broadcast: { self: false } // 본인 브로드캐스트는 로컬 실행으로 일원화하여 이중 수신 방지
+                    }
+                });
+
+                channel
+                    .on('broadcast', { event: 'QUIZ_EVENT' }, (payload) => {
+                        handleBroadcastMessage(payload.payload);
+                    })
+                    .subscribe((status) => {
+                        if (status === 'SUBSCRIBED') {
+                            setIsConnected(true);
+                            setChannelStatus('CONNECTED');
+                        } else {
+                            setIsConnected(false);
+                            if (status === 'CLOSED' || status === 'CHANNEL_ERROR') {
+                                setChannelStatus('FALLBACK');
+                            }
+                        }
+                    });
+
+                channelRef.current = channel;
+
+                return () => {
+                    if (client && channel) {
+                        client.removeChannel(channel);
+                    }
+                };
+            }, [supabaseUrl, supabaseKey]);
+
+            // 메시지 브로드캐스트 전송 함수
+            const broadcastMessage = (data) => {
+                // 1. 송신자 본인 화면 상태 즉시 반영 (점수 미증가 버그 방지 & 빠른 반응성)
+                handleBroadcastMessage(data);
+
+                // 2. Supabase Realtime 전송
+                if (channelRef.current && isConnected) {
+                    channelRef.current.send({
+                        type: 'broadcast',
+                        event: 'QUIZ_EVENT',
+                        payload: data
+                    });
+                }
+                // 3. 로컬 브라우저 fallback 전송 (동일 PC 다중 탭 테스트 보장)
+                if (localBcRef.current) {
+                    localBcRef.current.postMessage(data);
+                }
+            };
+
+            // 브로드캐스트 이벤트 수신 처리
+            const handleBroadcastMessage = (data) => {
+                if (!data || !data.type) return;
+
+                switch (data.type) {
+                    case 'BUZZER':
+                        // 가장 먼저 입력된 도전 상태만 고정 (Lock)
+                        setLockedState((prev) => {
+                            if (prev) return prev; // 이미 다른 조가 선점했다면 무시
+                            playSound('buzzer', data.soundPreset || buzzerSound);
+                            return {
+                                team: data.team,
+                                name: data.name,
+                                timestamp: data.timestamp || Date.now()
+                            };
+                        });
+                        setWrongNotice(false);
+                        break;
+
+                    case 'RESET':
+                        // 진행자(MC) '땡' 또는 초기화
+                        setLockedState(null);
+                        setCorrectNotice(null);
+                        setWrongNotice(true);
+                        playSound('wrong');
+                        setTimeout(() => setWrongNotice(false), 2000);
+                        break;
+
+                    case 'CORRECT':
+                        // 진행자(MC) '정답' 처리
+                        setCorrectNotice({
+                            team: data.team,
+                            name: data.name
+                        });
+                        playSound('correct');
+                        if (window.confetti) {
+                            window.confetti({
+                                particleCount: 120,
+                                spread: 80,
+                                origin: { y: 0.6 }
+                            });
+                        }
+                        break;
+
+                    case 'DISMISS_CORRECT':
+                        // 진행자가 확인 클릭 시 정답 창을 닫고 버저 상태를 초기화
+                        setCorrectNotice(null);
+                        setLockedState(null);
+                        setWrongNotice(false);
+                        break;
+
+                    case 'UPDATE_SCORES':
+                        setScores(data.scores);
+                        break;
+
+                    default:
+                        break;
+                }
+            };
+
+            // 버저 누르기 (참가자)
+            const handleBuzzerClick = (teamNumber) => {
+                if (lockedState) return;
+                const payload = {
+                    type: 'BUZZER',
+                    team: teamNumber,
+                    name: user ? user.name : '무명 참가자',
+                    soundPreset: buzzerSound,
+                    timestamp: Date.now()
+                };
+                broadcastMessage(payload);
+            };
+
+            // 진행자: '땡' (초기화) 버튼
+            const handleReset = () => {
+                broadcastMessage({ type: 'RESET' });
+            };
+
+            // 진행자: 정답 확인 후 팝업 닫기 및 버저 초기화
+            const handleDismissCorrect = () => {
+                broadcastMessage({ type: 'DISMISS_CORRECT' });
+            };
+
+            // 진행자: '정답' 버튼 (점수 10점 추가 및 축하 메시지)
+            const handleCorrect = (targetTeam) => {
+                const teamNum = targetTeam || (lockedState ? lockedState.team : selectedMcTeam);
+                const name = (lockedState && lockedState.team === teamNum) ? lockedState.name : `${teamNum}조`;
+
+                // 함수형 최신 상태 기반으로 점수 +10 계산 및 전파
+                setScores(prevScores => {
+                    const newScores = {
+                        ...prevScores,
+                        [teamNum]: (prevScores[teamNum] || 0) + 10
+                    };
+                    // 점수 업데이트 브로드캐스트
+                    broadcastMessage({ type: 'UPDATE_SCORES', scores: newScores });
+                    return newScores;
+                });
+                
+                // 정답 축하 브로드캐스트
+                broadcastMessage({
+                    type: 'CORRECT',
+                    team: teamNum,
+                    name: name
+                });
+
+                setWrongNotice(false);
+            };
+
+            // 점수 직접 수정 (MC 전용)
+            const handleScoreChange = (team, delta) => {
+                setScores(prevScores => {
+                    const newScores = {
+                        ...prevScores,
+                        [team]: Math.max(0, (prevScores[team] || 0) + delta)
+                    };
+                    broadcastMessage({ type: 'UPDATE_SCORES', scores: newScores });
+                    return newScores;
+                });
+            };
+
+            // Supabase 설정 저장
+            const saveSettings = (url, key) => {
+                setSupabaseUrl(url);
+                setSupabaseKey(key);
+                localStorage.setItem('quiz_sb_url', url);
+                localStorage.setItem('quiz_sb_key', key);
+                setShowSettings(false);
+            };
+
+            return (
+                <div className="flex-1 flex flex-col min-h-screen">
+                    {/* Header Bar */}
+                    <header className="bg-white/80 backdrop-blur border-b border-slate-200/80 sticky top-0 z-30 px-4 py-3 flex items-center justify-between shadow-sm">
+                        <div className="flex items-center gap-3">
+                            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-rose-500 to-amber-500 flex items-center justify-center font-black text-xl shadow-md shadow-rose-500/20 text-white">
+                                🔔
+                            </div>
+                            <div>
+                                <h1 className="font-bold text-lg text-slate-900 leading-tight flex items-center gap-2">
+                                    실시간 퀴즈 버저
+                                    <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-rose-50 text-rose-600 border border-rose-200">
+                                        Supabase Realtime
+                                    </span>
+                                </h1>
+                                <p className="text-xs text-slate-500">
+                                    {user ? `${user.name} (${user.role === 'host' ? '진행자 MC' : '참가자'})` : '사용자 미설정'}
+                                </p>
+                            </div>
+                        </div>
+
+                        {/* Network Status & Config Button */}
+                        <div className="flex items-center gap-2">
+                            <button
+                                onClick={() => setShowSettings(true)}
+                                className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs text-slate-700 hover:text-slate-900 transition flex items-center gap-1.5 border border-slate-300/80 font-medium"
+                            >
+                                <i className="fa-solid fa-gear text-slate-500"></i>
+                                <span className="hidden sm:inline">Supabase 연동</span>
+                            </button>
+
+                            {/* Connection Indicator */}
+                            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-xs shadow-xs">
+                                <span className={`w-2.5 h-2.5 rounded-full ${
+                                    channelStatus === 'CONNECTED' ? 'bg-emerald-500 animate-pulse' :
+                                    channelStatus === 'CONNECTING' ? 'bg-amber-500 animate-ping' : 'bg-slate-400'
+                                }`}></span>
+                                <span className="font-medium text-slate-600">
+                                    {channelStatus === 'CONNECTED' ? '실시간 연결됨' :
+                                     channelStatus === 'CONNECTING' ? '연결 중...' : '로컬 로컬모드 (설정필요)'}
+                                </span>
+                            </div>
+                        </div>
+                    </header>
+
+                    {/* Main Content Area */}
+                    <main className="flex-1 max-w-5xl w-full mx-auto p-4 md:p-6 flex flex-col gap-6">
+
+                        {/* 1. 닉네임 및 역할 설정 미완료시 모달 표시 */}
+                        {!user && (
+                            <UserSetupModal onComplete={(userData) => {
+                                setUser(userData);
+                                localStorage.setItem('quiz_user', JSON.stringify(userData));
+                            }} />
+                        )}
+
+                        {/* 2. Supabase 설정을 위한 모달 */}
+                        {showSettings && (
+                            <SettingsModal
+                                currentUrl={supabaseUrl}
+                                currentKey={supabaseKey}
+                                currentSound={buzzerSound}
+                                onSave={(url, key, sound) => {
+                                    setBuzzerSound(sound);
+                                    localStorage.setItem('quiz_buzzer_sound', sound);
+                                    saveSettings(url, key);
+                                }}
+                                onClose={() => setShowSettings(false)}
+                            />
+                        )}
+
+                        {/* 3. 정답 축하 대형 오버레이 */}
+                        {correctNotice && (
+                            <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-300">
+                                <div className="bg-white border-2 border-amber-400/80 rounded-3xl p-8 max-w-lg w-full text-center shadow-2xl shadow-amber-500/20 relative overflow-hidden">
+                                    <div className="absolute -top-12 -right-12 w-36 h-36 bg-amber-400/20 rounded-full blur-2xl"></div>
+                                    <div className="text-6xl mb-4 animate-bounce">🎉</div>
+                                    <div className="inline-block px-4 py-1.5 rounded-full bg-amber-100 text-amber-800 font-bold text-sm mb-3 border border-amber-300">
+                                        {correctNotice.team}조 정답! (+10점)
+                                    </div>
+                                    <h2 className="text-4xl md:text-5xl font-black text-slate-900 mb-2 tracking-tight">
+                                        정답입니다!
+                                    </h2>
+                                    <p className="text-slate-600 mb-6 text-lg">
+                                        도전자: <span className="font-bold text-amber-600">{correctNotice.name}</span> 님
+                                    </p>
+                                    
+                                    {/* 진행자만 버튼을 누를 수 있고, 누르면 전원 버저가 초기화됩니다 */}
+                                    {user && user.role === 'host' ? (
+                                        <button
+                                            onClick={handleDismissCorrect}
+                                            className="w-full py-3.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-extrabold text-base transition shadow-lg shadow-amber-500/25 cursor-pointer"
+                                        >
+                                            확인 (다음 문제 시작 / 버저 초기화)
+                                        </button>
+                                    ) : (
+                                        <div className="w-full py-3.5 px-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 font-semibold text-sm flex items-center justify-center gap-2">
+                                            <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping"></span>
+                                            진행자(MC)가 확인을 누르면 다음 문제가 시작됩니다
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Top Info Banner & Role Switching */}
+                        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-white border border-slate-200/80 p-4 rounded-2xl shadow-sm">
+                            <div className="flex items-center gap-3">
+                                <div className="w-10 h-10 rounded-full bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600">
+                                    <i className={user?.role === 'host' ? 'fa-solid fa-user-gear text-lg' : 'fa-solid fa-gamepad text-lg'}></i>
+                                </div>
+                                <div>
+                                    <div className="flex items-center gap-2">
+                                        <span className="font-bold text-slate-900">{user?.name || '방문자'}</span>
+                                        <span className="text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-medium border border-slate-200">
+                                            {user?.role === 'host' ? '진행자 (MC)' : '참가자'}
+                                        </span>
+                                    </div>
+                                    <p className="text-xs text-slate-500 mt-0.5">
+                                        {user?.role === 'host' 
+                                            ? '도전 상태를 확인하고 정답/땡 처리를 진행하세요.' 
+                                            : '문제를 듣고 누구보다 먼저 1조~5조 도전 버튼을 누르세요!'}
+                                    </p>
+                                </div>
+                            </div>
+
+                            <button
+                                onClick={() => setUser(null)}
+                                className="text-xs px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium transition border border-slate-200"
+                            >
+                                <i className="fa-solid fa-rotate-left mr-1"></i> 역할/닉네임 변경
+                            </button>
+                        </div>
+
+                        {/* Status Screen */}
+                        {(lockedState || wrongNotice) && (
+                            <section className="relative">
+                                {lockedState ? (
+                                    <div className="bg-gradient-to-br from-rose-500 to-red-600 rounded-3xl p-8 text-center text-white shadow-xl shadow-rose-500/20 animate-pulse-glow relative overflow-hidden border border-rose-400">
+                                        <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(255,255,255,0.2)_0,transparent_100%)]"></div>
+                                        <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/20 border border-white/30 text-xs font-semibold tracking-wider uppercase mb-3 backdrop-blur text-white">
+                                            <span className="w-2 h-2 rounded-full bg-white animate-ping"></span>
+                                            도전 성공! (버저 선점됨)
+                                        </div>
+                                        <h2 className="text-5xl md:text-7xl font-black tracking-tight mb-2 text-white drop-shadow">
+                                            {lockedState.team}조 도전!
+                                        </h2>
+                                        <p className="text-lg md:text-xl font-medium text-rose-100">
+                                            도전자: <span className="font-black text-amber-200 underline underline-offset-4">{lockedState.name}</span>
+                                        </p>
+                                        <p className="text-xs text-rose-200/90 mt-2 font-mono">
+                                            도전 시간: {new Date(lockedState.timestamp).toLocaleTimeString()}
+                                        </p>
+                                    </div>
+                                ) : (
+                                    <div className="bg-amber-50 border-2 border-amber-300 rounded-3xl p-8 text-center text-amber-900 shadow-md animate-bounce">
+                                        <div className="text-4xl mb-1">❌</div>
+                                        <h2 className="text-3xl font-black text-amber-600">땡! (오답)</h2>
+                                        <p className="text-sm text-amber-700 mt-1">버저가 재활성화 되었습니다. 다시 도전하세요!</p>
+                                    </div>
+                                )}
+                            </section>
+                        )}
+
+                        {/* 4. 참가자 화면 (1조~5조 도전 버튼) */}
+                        {user && user.role === 'participant' && (
+                            <section className="space-y-4">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <h2 className="text-lg font-bold text-slate-800 flex items-center gap-2">
+                                        <i className="fa-solid fa-hand-pointer text-rose-500"></i>
+                                        도전하기 (1조 ~ 5조)
+                                    </h2>
+
+                                    {/* 효과음 선택 드롭다운 & 미리듣기 */}
+                                    <div className="flex items-center gap-2 bg-white px-3 py-1.5 rounded-xl border border-slate-200 shadow-xs">
+                                        <span className="text-xs font-semibold text-slate-600">🔔 버저 소리:</span>
+                                        <select
+                                            value={buzzerSound}
+                                            onChange={(e) => {
+                                                const newSound = e.target.value;
+                                                setBuzzerSound(newSound);
+                                                localStorage.setItem('quiz_buzzer_sound', newSound);
+                                                playSound('buzzer', newSound);
+                                            }}
+                                            className="text-xs font-medium text-slate-800 bg-transparent focus:outline-none cursor-pointer"
+                                        >
+                                            <option value="chime">🔔 화사한 실로폰</option>
+                                            <option value="arcade">🎮 신나는 아케이드</option>
+                                            <option value="crystal">✨ 청아한 크리스탈</option>
+                                            <option value="synth">🎺 파워 신디사이저</option>
+                                        </select>
+                                        <button
+                                            type="button"
+                                            onClick={() => playSound('buzzer', buzzerSound)}
+                                            className="px-2 py-1 rounded bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-bold transition"
+                                            title="소리 미리듣기"
+                                        >
+                                            <i className="fa-solid fa-volume-high"></i>
+                                        </button>
+                                    </div>
+                                </div>
+
+                                {/* 5개의 도전 버튼 레이아웃 */}
+                                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3">
+                                    {[1, 2, 3, 4, 5].map((teamNum) => {
+                                        const isThisTeamLocked = lockedState && lockedState.team === teamNum;
+                                        const isDisabled = !!lockedState;
+
+                                        return (
+                                            <button
+                                                key={teamNum}
+                                                onClick={() => handleBuzzerClick(teamNum)}
+                                                disabled={isDisabled}
+                                                className={`relative group overflow-hidden py-6 md:py-8 px-4 rounded-2xl font-black text-xl md:text-2xl transition-all duration-150 flex flex-col items-center justify-center gap-1 active:scale-95 ${
+                                                    isThisTeamLocked
+                                                        ? 'bg-rose-600 text-white ring-4 ring-rose-300 shadow-xl shadow-rose-600/30'
+                                                        : isDisabled
+                                                        ? 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed opacity-60'
+                                                        : 'bg-gradient-to-b from-rose-500 to-rose-600 hover:from-rose-400 hover:to-rose-500 text-white border border-rose-400/40 shadow-lg shadow-rose-500/25 hover:shadow-rose-500/40 hover:-translate-y-0.5'
+                                                }`}
+                                            >
+                                                <span className="text-xs font-semibold opacity-90 uppercase tracking-wider">TEAM {teamNum}</span>
+                                                <span>{teamNum}조 도전</span>
+                                                
+                                                {/* Lock overlay icon if disabled */}
+                                                {isDisabled && !isThisTeamLocked && (
+                                                    <i className="fa-solid fa-lock text-slate-400 text-sm mt-1"></i>
+                                                )}
+                                                {isThisTeamLocked && (
+                                                    <i className="fa-solid fa-circle-check text-rose-100 text-lg mt-1 animate-bounce"></i>
+                                                )}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </section>
+                        )}
+
+                        {/* 5. 진행자(MC) 화면 컨트롤 */}
+                        {user && user.role === 'host' && (
+                            <section className="bg-white border border-slate-200/90 rounded-3xl p-5 md:p-6 space-y-6 shadow-md">
+                                <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+                                    <h2 className="text-lg font-bold text-amber-600 flex items-center gap-2">
+                                        <i className="fa-solid fa-sliders"></i>
+                                        진행자 (MC) 메인 제어판
+                                    </h2>
+                                    <span className="text-xs px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200 font-semibold">
+                                        실시간 권한 보유
+                                    </span>
+                                </div>
+
+                                {/* 가장 먼저 버저를 누른 조 알림 카드 */}
+                                {lockedState ? (
+                                    <div className="bg-gradient-to-r from-rose-50 to-red-50 border-2 border-rose-400 rounded-2xl p-4 md:p-5 shadow-md animate-pulse-glow flex flex-col md:flex-row items-center justify-between gap-4">
+                                        <div className="flex items-center gap-3.5 text-left w-full md:w-auto">
+                                            <div className="w-12 h-12 rounded-xl bg-rose-500 text-white flex items-center justify-center font-black text-2xl shadow-md shadow-rose-500/30 shrink-0">
+                                                ⚡
+                                            </div>
+                                            <div>
+                                                <div className="flex items-center gap-2">
+                                                    <span className="bg-rose-600 text-white text-xs font-black px-2.5 py-0.5 rounded-full uppercase tracking-wider">
+                                                        가장 빠른 도전!
+                                                    </span>
+                                                    <span className="text-xs text-slate-500 font-mono">
+                                                        {new Date(lockedState.timestamp).toLocaleTimeString('ko-KR', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' })}.{String(lockedState.timestamp % 1000).padStart(3, '0')}
+                                                    </span>
+                                                </div>
+                                                <h3 className="text-2xl font-black text-slate-900 mt-0.5">
+                                                    <span className="text-rose-600 font-extrabold">{lockedState.team}조</span> ({lockedState.name})
+                                                </h3>
+                                            </div>
+                                        </div>
+
+                                        {/* 원클릭 빠른 판정 버튼 */}
+                                        <div className="flex items-center gap-2 w-full md:w-auto shrink-0">
+                                            <button
+                                                onClick={() => handleCorrect(lockedState.team)}
+                                                className="flex-1 md:flex-none px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-extrabold text-sm shadow-md shadow-emerald-500/20 transition active:scale-95 flex items-center justify-center gap-1.5"
+                                            >
+                                                <i className="fa-solid fa-circle-check"></i>
+                                                정답 인정 (+10점)
+                                            </button>
+                                            <button
+                                                onClick={handleReset}
+                                                className="flex-1 md:flex-none px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-sm shadow-md transition active:scale-95 flex items-center justify-center gap-1.5"
+                                            >
+                                                <i className="fa-solid fa-xmark"></i>
+                                                땡 (오답)
+                                            </button>
+                                        </div>
+                                    </div>
+                                ) : (
+                                    <div className="bg-slate-50 border border-dashed border-slate-300 rounded-2xl p-4 text-center text-xs text-slate-500">
+                                        💡 버저를 누른 조가 없습니다. 문제가 제출되면 참가자들이 버저를 누를 때까지 기다려 주세요.
+                                    </div>
+                                )}
+
+                                {/* MC Action Buttons */}
+                                <div className="space-y-4">
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                        {/* 땡! (오답 / 초기화) */}
+                                        <button
+                                            onClick={handleReset}
+                                            className="py-5 px-6 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-extrabold text-xl shadow-lg shadow-orange-500/20 transition active:scale-95 flex items-center justify-center gap-3 border border-amber-400/40 cursor-pointer"
+                                        >
+                                            <i className="fa-solid fa-xmark text-2xl"></i>
+                                            <div className="text-left">
+                                                <div>'땡' (오답 / 버저 초기화)</div>
+                                                <div className="text-xs font-normal text-amber-100">버저 초기화 및 오답음 재생</div>
+                                            </div>
+                                        </button>
+
+                                        {/* 정답! 버튼 */}
+                                        <button
+                                            onClick={() => handleCorrect()}
+                                            className="py-5 px-6 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white font-extrabold text-xl shadow-lg shadow-emerald-500/20 transition active:scale-95 flex items-center justify-center gap-3 border border-emerald-400/40 cursor-pointer"
+                                        >
+                                            <i className="fa-solid fa-circle-check text-2xl"></i>
+                                            <div className="text-left">
+                                                <div>
+                                                    {lockedState ? `'정답' (${lockedState.team}조 +10점)` : `'정답' (${selectedMcTeam}조 +10점)`}
+                                                </div>
+                                                <div className="text-xs font-normal opacity-90">
+                                                    {lockedState ? `도전자(${lockedState.name}) 정답 처리` : '선택된 조 정답 인정 (+10점 & 폭죽)'}
+                                                </div>
+                                            </div>
+                                        </button>
+                                    </div>
+
+                                    {/* 버저선점이 없을 때 진행자가 수동으로 정답을 부여할 조 선택 */}
+                                    {!lockedState && (
+                                        <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                                            <span className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                                                <i className="fa-solid fa-hand-pointer text-emerald-600"></i>
+                                                버저 없이 바로 정답 줄 조 선택:
+                                            </span>
+                                            <div className="flex items-center gap-1.5">
+                                                {[1, 2, 3, 4, 5].map((t) => (
+                                                    <button
+                                                        key={t}
+                                                        onClick={() => setSelectedMcTeam(t)}
+                                                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition ${
+                                                            selectedMcTeam === t
+                                                                ? 'bg-emerald-500 text-white shadow-md shadow-emerald-500/30'
+                                                                : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200'
+                                                        }`}
+                                                    >
+                                                        {t}조
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
+                            </section>
+                        )}
+
+                        {/* 6. 현황판 / 점수판 (모두에게 공통 표시) */}
+                        <section className="bg-white border border-slate-200/80 rounded-3xl p-5 space-y-4 shadow-sm">
+                            <div className="flex items-center justify-between">
+                                <h2 className="text-base font-bold text-slate-800 flex items-center gap-2">
+                                    <i className="fa-solid fa-trophy text-amber-500"></i>
+                                    조별 점수 현황판
+                                </h2>
+                                <span className="text-xs text-slate-500 font-medium">정답 맞출 시 +10점</span>
+                            </div>
+
+                            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                                {[1, 2, 3, 4, 5].map((team) => (
+                                    <div key={team} className="bg-slate-50 border border-slate-200/80 rounded-2xl p-3 flex flex-col items-center justify-between gap-2 shadow-xs">
+                                        <span className="text-xs font-semibold text-slate-500">{team}조</span>
+                                        <span className="text-3xl font-black text-slate-900">{scores[team] || 0}<span className="text-sm font-bold text-slate-500 ml-0.5">점</span></span>
+                                        
+                                        {/* MC만 점수 직접 수정 가능 */}
+                                        {user && user.role === 'host' && (
+                                            <div className="flex items-center gap-1 mt-1">
+                                                <button
+                                                    onClick={() => handleScoreChange(team, -5)}
+                                                    className="w-6 h-6 rounded bg-white hover:bg-slate-200 border border-slate-200 text-xs text-slate-700 flex items-center justify-center font-bold transition"
+                                                >
+                                                    -
+                                                </button>
+                                                <button
+                                                    onClick={() => handleScoreChange(team, 5)}
+                                                    className="w-6 h-6 rounded bg-white hover:bg-slate-200 border border-slate-200 text-xs text-slate-700 flex items-center justify-center font-bold transition"
+                                                >
+                                                    +
+                                                </button>
+                                            </div>
+                                        )}
+                                    </div>
+                                ))}
+                            </div>
+                        </section>
+
+                    </main>
+
+                    {/* Footer */}
+                    <footer className="mt-auto py-4 text-center text-xs text-slate-400 border-t border-slate-200/80">
+                        Supabase Realtime Broadcast Engine • 별도 DB 설치 없이 즉시 실행
+                    </footer>
+                </div>
+            );
+        }
+
+        // ==========================================
+        // Modal Components
+        // ==========================================
+
+        // 1. 사용자 닉네임 및 역할 설정 모달
+        function UserSetupModal({ onComplete }) {
+            const [name, setName] = React.useState(() => {
+                const saved = localStorage.getItem('quiz_user');
+                return saved ? (JSON.parse(saved).name || '') : '';
+            });
+            const [role, setRole] = React.useState('participant');
+
+            const handleSubmit = (e) => {
+                e.preventDefault();
+                if (!name.trim()) return;
+                onComplete({ name: name.trim(), role });
+            };
+
+            return (
+                <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+                    <div className="bg-white border border-slate-200 rounded-3xl p-6 md:p-8 max-w-md w-full shadow-2xl space-y-6 text-slate-800">
+                        <div className="text-center space-y-2">
+                            <div className="w-14 h-14 bg-rose-50 text-rose-500 rounded-2xl flex items-center justify-center text-2xl mx-auto border border-rose-200 shadow-sm">
+                                🙋🏻‍♂️
+                            </div>
+                            <h2 className="text-2xl font-bold text-slate-900">퀴즈 입장 설정</h2>
+                            <p className="text-xs text-slate-500">닉네임과 접속할 역할을 선택해 주세요.</p>
+                        </div>
+
+                        <form onSubmit={handleSubmit} className="space-y-4">
+                            <div>
+                                <label className="block text-xs font-semibold text-slate-700 mb-1.5">닉네임 / 이름</label>
+                                <input
+                                    type="text"
+                                    required
+                                    placeholder="예: 홍길동"
+                                    value={name}
+                                    onChange={(e) => setName(e.target.value)}
+                                    className="w-full px-4 py-3 rounded-xl bg-slate-50 border border-slate-300 text-slate-900 placeholder-slate-400 focus:outline-none focus:border-rose-500 focus:bg-white text-sm transition"
+                                />
+                            </div>
+
+                            <div>
+                                <label className="block text-xs font-semibold text-slate-700 mb-1.5">접속 역할</label>
+                                <div className="grid grid-cols-2 gap-3">
+                                    <button
+                                        type="button"
+                                        onClick={() => setRole('participant')}
+                                        className={`p-3.5 rounded-xl border text-left transition flex flex-col justify-between gap-2 ${
+                                            role === 'participant'
+                                                ? 'bg-rose-50 border-rose-500 text-rose-700 font-medium'
+                                                : 'bg-slate-50 border-slate-200 text-slate-600 hover:border-slate-300'
+                                        }`}
+                                    >
+                                        <div className="flex items-center justify-between">
+                                            <span className="font-bold text-sm">참가자</span>
+                                            <i className="fa-solid fa-gamepad text-base"></i>
+                                        </div>
+                                        <p className="text-[11px] opacity-80 leading-tight">버저를 누르고 퀴즈에 도전합니다.</p>
+                                    </button>
+
+                                    <button
+                                        type="button"
+                                        onClick={() => setRole('host')}
+                                        className={`p-3.5 rounded-xl border text-left transition flex flex-col justify-between gap-2 ${
+                                            role === 'host'
+                                                ? 'bg-amber-50 border-amber-500 text-amber-700 font-medium'
+                                                : 'bg-slate-50 border-slate-200 text-slate-600 hover:border-slate-300'
+                                        }`}
+                                    >
+                                        <div className="flex items-center justify-between">
+                                            <span className="font-bold text-sm">진행자 (MC)</span>
+                                            <i className="fa-solid fa-user-gear text-base"></i>
+                                        </div>
+                                        <p className="text-[11px] opacity-80 leading-tight">버저 초기화 및 정답/땡을 판정합니다.</p>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <button
+                                type="submit"
+                                className="w-full py-3.5 rounded-xl bg-gradient-to-r from-rose-500 to-amber-500 hover:from-rose-600 hover:to-amber-600 text-white font-extrabold text-sm shadow-md shadow-rose-500/20 transition cursor-pointer mt-2"
+                            >
+                                입장하기
+                            </button>
+                        </form>
+                    </div>
+                </div>
+            );
+        }
+
+        // 2. Supabase 키 및 소리 설정 모달
+        function SettingsModal({ currentUrl, currentKey, currentSound, onSave, onClose }) {
+            const [url, setUrl] = React.useState(currentUrl);
+            const [key, setKey] = React.useState(currentKey);
+            const [sound, setSound] = React.useState(currentSound || 'chime');
+
+            const soundOptions = [
+                { id: 'chime', name: '🔔 화사한 실로폰 벨', desc: '밝고 은은한 이중 실로폰 소리' },
+                { id: 'arcade', name: '🎮 신나는 아케이드', desc: '퀴즈 프로그램 느낌의 4연음' },
+                { id: 'crystal', name: '✨ 청아한 크리스탈', desc: '투명하고 높게 울리는 종소리' },
+                { id: 'synth', name: '🎺 파워 신디사이저', desc: '톡톡 튀고 임팩트 있는 사운드' }
+            ];
+
+            const handleSave = (e) => {
+                e.preventDefault();
+                onSave(url.trim(), key.trim(), sound);
+            };
+
+            return (
+                <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+                    <div className="bg-white border border-slate-200 rounded-3xl p-6 md:p-8 max-w-lg w-full shadow-2xl space-y-5 text-slate-800 max-h-[90vh] overflow-y-auto">
+                        <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                            <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+                                <i className="fa-solid fa-sliders text-amber-500"></i>
+                                환경 및 소리 설정
+                            </h2>
+                            <button onClick={onClose} className="text-slate-400 hover:text-slate-600">
+                                <i className="fa-solid fa-xmark text-lg"></i>
+                            </button>
+                        </div>
+
+                        {/* Sound Selection Area */}
+                        <div>
+                            <label className="block text-xs font-bold text-slate-800 mb-2">🔔 도전 버저 효과음 선택</label>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                {soundOptions.map((opt) => (
+                                    <div
+                                        key={opt.id}
+                                        onClick={() => {
+                                            setSound(opt.id);
+                                            playSound('buzzer', opt.id);
+                                        }}
+                                        className={`p-3 rounded-xl border text-left cursor-pointer transition flex flex-col justify-between ${
+                                            sound === opt.id
+                                                ? 'bg-rose-50 border-rose-500 text-rose-900 shadow-xs'
+                                                : 'bg-slate-50 border-slate-200 hover:bg-slate-100 text-slate-700'
+                                        }`}
+                                    >
+                                        <div className="flex items-center justify-between mb-1">
+                                            <span className="font-bold text-xs">{opt.name}</span>
+                                            <button
+                                                type="button"
+                                                onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    playSound('buzzer', opt.id);
+                                                }}
+                                                className="w-6 h-6 rounded-full bg-white border border-slate-200 text-rose-500 hover:bg-rose-500 hover:text-white text-xs flex items-center justify-center transition"
+                                            >
+                                                ▶
+                                            </button>
+                                        </div>
+                                        <p className="text-[11px] opacity-75">{opt.desc}</p>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+
+                        <form onSubmit={handleSave} className="space-y-4 pt-2 border-t border-slate-100">
+                            <div>
+                                <label className="block text-xs font-semibold text-slate-700 mb-1">Supabase Project URL</label>
+                                <input
+                                    type="text"
+                                    placeholder="https://your-project.supabase.co"
+                                    value={url}
+                                    onChange={(e) => setUrl(e.target.value)}
+                                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-300 text-slate-900 text-xs font-mono placeholder-slate-400 focus:outline-none focus:border-amber-500 focus:bg-white"
+                                />
+                            </div>
+
+                            <div>
+                                <label className="block text-xs font-semibold text-slate-700 mb-1">Supabase Anon Key</label>
+                                <textarea
+                                    rows="2"
+                                    placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6..."
+                                    value={key}
+                                    onChange={(e) => setKey(e.target.value)}
+                                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-300 text-slate-900 text-xs font-mono placeholder-slate-400 focus:outline-none focus:border-amber-500 focus:bg-white resize-none"
+                                />
+                            </div>
+
+                            <div className="flex items-center justify-end gap-2 pt-2">
+                                <button
+                                    type="button"
+                                    onClick={onClose}
+                                    className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-medium text-slate-700"
+                                >
+                                    취소
+                                </button>
+                                <button
+                                    type="submit"
+                                    className="px-5 py-2.5 rounded-xl bg-rose-500 hover:bg-rose-600 text-xs font-bold text-white shadow-md shadow-rose-500/20"
+                                >
+                                    설정 저장
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
